@@ -26,9 +26,19 @@ def preprocess_caption(caption: str) -> str:
     return result + "."
 
 
-def load_model(model_config_path: str, model_checkpoint_path: str, device: str = "cuda"):
+def load_model(
+    model_config_path: str,
+    model_checkpoint_path: str,
+    device: str = "cuda",
+    text_encoder_path: str = None,
+):
     args = SLConfig.fromfile(model_config_path)
     args.device = device
+    if text_encoder_path is not None:
+        # Override the Hugging Face model id from the config (for example,
+        # "bert-base-uncased") with a local directory.  This keeps local demos
+        # from making a network request while Grounding DINO is being built.
+        args.text_encoder_type = text_encoder_path
     model = build_model(args)
     checkpoint = torch.load(model_checkpoint_path, map_location="cpu")
     model.load_state_dict(clean_state_dict(checkpoint["model"]), strict=False)

@@ -1,4 +1,11 @@
 import os
+
+# This demo is intentionally fully offline. These variables must be set before
+# importing Grounding DINO/Transformers so a missing local asset never causes an
+# implicit Hugging Face network request.
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
 import cv2
 import json
 import torch
@@ -14,18 +21,54 @@ from grounding_dino.groundingdino.util.inference import load_model, load_image, 
 """
 Hyper parameters
 """
+PROJECT_ROOT = Path(__file__).resolve().parent
+CHECKPOINT_DIR = PROJECT_ROOT / "checkpoints"
+
 TEXT_PROMPT = "car. tire."
-IMG_PATH = "notebooks/images/truck.jpg"
-SAM2_CHECKPOINT = "./checkpoints/sam2.1_hiera_large.pt"
+IMG_PATH = PROJECT_ROOT / "notebooks/images/truck.jpg"
+SAM2_CHECKPOINT = CHECKPOINT_DIR / "sam2.1_hiera_large.pt"
 SAM2_MODEL_CONFIG = "configs/sam2.1/sam2.1_hiera_l.yaml"
-GROUNDING_DINO_CONFIG = "grounding_dino/groundingdino/config/GroundingDINO_SwinT_OGC.py"
-GROUNDING_DINO_CHECKPOINT = "gdino_checkpoints/groundingdino_swint_ogc.pth"
+GROUNDING_DINO_CONFIG = PROJECT_ROOT / "grounding_dino/groundingdino/config/GroundingDINO_SwinT_OGC.py"
+GROUNDING_DINO_CHECKPOINT = CHECKPOINT_DIR / "groundingdino_swint_ogc.pth"
+BERT_MODEL_DIR = CHECKPOINT_DIR / "bert-base-uncased"
 BOX_THRESHOLD = 0.35
 TEXT_THRESHOLD = 0.25
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-OUTPUT_DIR = Path("outputs/grounded_sam2_local_demo")
+OUTPUT_DIR = PROJECT_ROOT / "outputs/grounded_sam2_local_demo"
 DUMP_JSON_RESULTS = True
 MULTIMASK_OUTPUT = False
+
+
+def validate_local_assets():
+    required_files = [
+        IMG_PATH,
+        SAM2_CHECKPOINT,
+        GROUNDING_DINO_CONFIG,
+        GROUNDING_DINO_CHECKPOINT,
+        BERT_MODEL_DIR / "config.json",
+        BERT_MODEL_DIR / "vocab.txt",
+    ]
+    missing = [str(path) for path in required_files if not path.is_file()]
+
+    bert_weight_candidates = [
+        BERT_MODEL_DIR / "model.safetensors",
+        BERT_MODEL_DIR / "pytorch_model.bin",
+    ]
+    if not any(path.is_file() for path in bert_weight_candidates):
+        missing.append(
+            "one of: " + ", ".join(str(path) for path in bert_weight_candidates)
+        )
+
+    if missing:
+        formatted = "\n  - ".join(missing)
+        raise FileNotFoundError(
+            "Required local model assets are missing:\n"
+            f"  - {formatted}\n"
+            "Download them into the checkpoints directory before running this demo."
+        )
+
+
+validate_local_assets()
 
 # create output directory
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -41,16 +84,17 @@ sam2_predictor = SAM2ImagePredictor(sam2_model)
 
 # build grounding dino model
 grounding_model = load_model(
-    model_config_path=GROUNDING_DINO_CONFIG, 
+    model_config_path=str(GROUNDING_DINO_CONFIG),
     model_checkpoint_path=GROUNDING_DINO_CHECKPOINT,
-    device=DEVICE
+    device=DEVICE,
+    text_encoder_path=str(BERT_MODEL_DIR),
 )
 
 
 # setup the input image and text prompt for SAM 2 and Grounding DINO
 # VERY important: text queries need to be lowercased + end with a dot
 text = TEXT_PROMPT
-img_path = IMG_PATH
+img_path = str(IMG_PATH)
 
 image_source, image = load_image(img_path)
 
